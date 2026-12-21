@@ -1,0 +1,56 @@
+---
+- name: Confirm this is Raspberry Pi OS on Debian 13
+  ansible.builtin.stat:
+    path: /etc/rpi-issue
+  register: rpi_issue
+
+- name: Stop on any other system
+  ansible.builtin.assert:
+    that:
+      - rpi_issue.stat.exists
+      - ansible_facts['distribution_major_version'] == '13'
+      - harden_user != 'root'
+      - harden_user == ansible_user
+    fail_msg: This playbook needs Raspberry Pi OS based on Debian 13, connecting as the normal user you will keep using.
+
+- name: Read the state of the user's password
+  ansible.builtin.command: "passwd -S {{ harden_user }}"
+  register: user_password
+  changed_when: false
+  check_mode: false
+
+- name: Read the user's home directory
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ harden_user }}"
+
+- name: Look for the user's SSH key
+  ansible.builtin.stat:
+    path: "{{ ansible_facts['getent_passwd'][harden_user][4] }}/.ssh/authorized_keys"
+  register: user_key
+
+- name: Stop if the user could be locked out
+  ansible.builtin.assert:
+    that:
+      - user_password.stdout.split()[1] == 'P'
+      - user_key.stat.exists
+      - user_key.stat.size | default(0) > 0
+    fail_msg: >-
+      {{ harden_user }} needs both a password (for sudo) and an SSH key.
+      Log in and run "passwd", and check ~/.ssh/authorized_keys.
+
+- name: Create a private folder for backups
+  ansible.builtin.file:
+    path: /var/lib/pi-hardening
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install the undo script
+  ansible.builtin.copy:
+    src: files/rollback.sh
+    dest: /usr/local/sbin/pi-hardening-rollback
+    owner: root
+    group: root
+    mode: "0700"

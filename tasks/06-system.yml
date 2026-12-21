@@ -1,0 +1,76 @@
+---
+- name: Block unused kernel modules
+  ansible.builtin.template:
+    src: templates/modprobe.conf.j2
+    dest: /etc/modprobe.d/60-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: module_block
+
+- name: Write the kernel and network settings
+  ansible.builtin.copy:
+    src: files/sysctl.conf
+    dest: /etc/sysctl.d/99-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: sysctl_file
+
+- name: Turn off core dumps
+  ansible.builtin.copy:
+    content: "* hard core 0\nroot hard core 0\n"
+    dest: /etc/security/limits.d/60-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create the systemd settings folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/systemd/coredump.conf.d
+    - /etc/systemd/system/tmp.mount.d
+
+- name: Stop systemd from storing core dumps
+  ansible.builtin.copy:
+    content: "[Coredump]\nStorage=none\nProcessSizeMax=0\n"
+    dest: /etc/systemd/coredump.conf.d/60-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Let apt prepare packages outside /tmp, which will not allow programs to run
+  ansible.builtin.copy:
+    content: "APT::ExtractTemplates::TempDir \"/var/tmp\";\n"
+    dest: /etc/apt/apt.conf.d/60-hardening-tempdir
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Restrict /tmp
+  ansible.builtin.copy:
+    content: "[Mount]\nOptions=mode=1777,strictatime,nosuid,nodev,noexec,size=50%,nr_inodes=1m\n"
+    dest: /etc/systemd/system/tmp.mount.d/60-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: tmp_options
+
+- name: Restrict shared memory
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '^\S+\s+/dev/shm\s'
+    line: "tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0"
+  register: fstab_shm
+
+- name: Make the boot partition readable by root only
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^(\S+\s+/boot/firmware\s+vfat\s+)(?!defaults,nodev,nosuid,noexec,umask=0077\s)\S+'
+    replace: '\1defaults,nodev,nosuid,noexec,umask=0077'
+  register: fstab_boot

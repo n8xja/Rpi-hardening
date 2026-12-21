@@ -1,0 +1,11 @@
+---
+- name: Install all available updates
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: full
+  register: full_upgrade
+
+- name: Restart into the updated system
+  ansible.builtin.reboot:
+    reboot_timeout: 600
+  when: full_upgrade is changed

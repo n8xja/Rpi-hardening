@@ -1,0 +1,98 @@
+---
+- name: Install log2ram and automatic updates
+  ansible.builtin.apt:
+    name: [log2ram, unattended-upgrades]
+    install_recommends: false
+
+- name: Read the size of the current logs
+  ansible.builtin.command: du -sm /var/log
+  register: log_size
+  changed_when: false
+  check_mode: false
+
+- name: Stop if the logs would not fit in RAM
+  ansible.builtin.assert:
+    that: log_size.stdout.split()[0] | int < (harden_log2ram_size | regex_replace('\D', '') | int) * 0.75
+    fail_msg: "/var/log is too large for log2ram ({{ harden_log2ram_size }}). Raise harden_log2ram_size."
+
+- name: Set how much RAM holds the logs
+  ansible.builtin.lineinfile:
+    path: /etc/log2ram.conf
+    regexp: '^#?\s*SIZE='
+    line: "SIZE={{ harden_log2ram_size }}"
+  register: log2ram_size
+  when: not ansible_check_mode
+
+- name: Do not send log2ram messages by mail
+  ansible.builtin.replace:
+    path: /etc/log2ram.conf
+    regexp: '^(MAIL|NOTIFICATION)=(?!false).*$'
+    replace: '\1=false'
+  when: not ansible_check_mode
+
+- name: Start log2ram at boot
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+  loop: [log2ram.service, log2ram-daily.timer]
+  when: not ansible_check_mode
+
+- name: Create the settings folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/systemd/journald.conf.d
+    - /etc/systemd/system/apt-daily.timer.d
+    - /etc/systemd/system/apt-daily-upgrade.timer.d
+    - /etc/rpi/swap.conf.d
+
+- name: Keep the journal across restarts, inside log2ram
+  ansible.builtin.template:
+    src: templates/journald.conf.j2
+    dest: /etc/systemd/journald.conf.d/zz-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: journal_conf
+
+- name: Keep swap in RAM only
+  ansible.builtin.copy:
+    content: "[Main]\nMechanism=zram\n"
+    dest: /etc/rpi/swap.conf.d/60-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: swap_conf
+
+- name: Turn on automatic updates
+  ansible.builtin.template:
+    src: templates/unattended.conf.j2
+    dest: /etc/apt/apt.conf.d/52-hardening-updates
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Download and install updates once a night
+  ansible.builtin.copy:
+    content: "[Timer]\nOnCalendar=\nOnCalendar=*-*-* {{ item.time }}\nRandomizedDelaySec=20m\n"
+    dest: "/etc/systemd/system/{{ item.name }}.timer.d/60-hardening.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - {name: apt-daily, time: "02:00"}
+    - {name: apt-daily-upgrade, time: "03:00"}
+  register: apt_timers
+
+- name: Load the new update times
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    daemon_reload: true
+    state: restarted
+    enabled: true
+  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+  when: apt_timers is changed

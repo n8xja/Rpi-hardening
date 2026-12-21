@@ -1,0 +1,9 @@
+---
+# Starts a timer that undoes the change named in guard_name unless it is cancelled.
+- name: "Start the undo timer: {{ guard_name }}"
+  ansible.builtin.shell: |
+    systemctl stop "pi-hardening-{{ guard_name }}.timer" 2>/dev/null || true
+    systemd-run --collect --timer-property=AccuracySec=1s --unit="pi-hardening-{{ guard_name }}" \
+      --on-active="{{ harden_rollback_minutes | int }}min" \
+      /usr/local/sbin/pi-hardening-rollback "{{ guard_name }}"
+  changed_when: false

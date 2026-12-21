@@ -1,0 +1,7 @@
+# Managed by the hardening playbook. CIS 5.2.
+Defaults use_pty
+Defaults timestamp_type=tty
+Defaults timestamp_timeout=5
+# Files created through sudo stay readable by services, whatever the user's umask.
+Defaults umask=0022
+Defaults umask_override

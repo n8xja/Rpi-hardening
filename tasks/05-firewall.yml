@@ -1,0 +1,51 @@
+---
+- name: Install the firewall
+  ansible.builtin.apt:
+    name: ufw
+    install_recommends: false
+
+- name: Read the firewall state
+  ansible.builtin.command: ufw status verbose
+  register: ufw_before
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Make the firewall use the playbook's kernel settings
+  ansible.builtin.lineinfile:
+    path: /etc/default/ufw
+    regexp: '^#?IPT_SYSCTL='
+    line: IPT_SYSCTL=/etc/sysctl.d/99-hardening.conf
+  when: not (ansible_check_mode and ufw_before.rc != 0)
+
+- name: Allow SSH
+  ansible.builtin.command: "ufw allow proto tcp from {{ item }} to any port 22"
+  loop: "{{ harden_ssh_allowed_from or ['any'] }}"
+  register: ufw_rule
+  changed_when: "'added' in ufw_rule.stdout or 'updated' in ufw_rule.stdout"
+
+- name: Set the firewall defaults
+  ansible.builtin.command: "ufw {{ item }}"
+  loop:
+    - default deny incoming
+    - default allow outgoing
+    - default deny routed
+    - logging low
+  changed_when: false
+
+- name: Turn the firewall on
+  when: "'Status: active' not in ufw_before.stdout | default('')"
+  block:
+    - name: Start the firewall undo timer
+      ansible.builtin.include_tasks: tasks/guard-start.yml
+      vars:
+        guard_name: firewall
+
+    - name: Enable the firewall
+      ansible.builtin.command: ufw --force enable
+      changed_when: true
+
+    - name: Confirm the firewall change
+      ansible.builtin.include_tasks: tasks/guard-confirm.yml
+      vars:
+        guard_name: firewall

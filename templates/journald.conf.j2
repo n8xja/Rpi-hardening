@@ -1,0 +1,7 @@
+# Managed by the hardening playbook. CIS 6.1.1.1.
+[Journal]
+Storage=persistent
+Compress=yes
+ForwardToSyslog=no
+SystemMaxUse={{ harden_journal_max }}
+RuntimeMaxUse={{ harden_journal_max }}

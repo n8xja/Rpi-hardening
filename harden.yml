@@ -1,0 +1,34 @@
+---
+- name: Harden Raspberry Pi OS Lite
+  hosts: pis
+  become: true
+  tasks:
+    - name: Check that it is safe to start
+      ansible.builtin.import_tasks: tasks/01-preflight.yml
+    - name: Install updates
+      ansible.builtin.import_tasks: tasks/02-update.yml
+    - name: Lock down SSH
+      ansible.builtin.import_tasks: tasks/03-ssh.yml
+    - name: Remove unused software
+      ansible.builtin.import_tasks: tasks/04-services.yml
+    - name: Turn on the firewall
+      ansible.builtin.import_tasks: tasks/05-firewall.yml
+    - name: Tighten the kernel and file systems
+      ansible.builtin.import_tasks: tasks/06-system.yml
+    - name: Tighten accounts and sudo
+      ansible.builtin.import_tasks: tasks/07-accounts.yml
+    - name: Set up logs, swap and automatic updates
+      ansible.builtin.import_tasks: tasks/08-maintenance.yml
+    - name: Turn on AppArmor
+      ansible.builtin.import_tasks: tasks/09-apparmor.yml
+      when: harden_apparmor | bool
+    - name: Restart to apply everything
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+      when: >-
+        [tmp_options, fstab_boot, fstab_shm, module_block, bt_overlay, sysctl_file,
+         journal_conf, log2ram_size, swap_conf, cloud_off, lsm_cmdline | default({})]
+        | selectattr('changed', 'defined') | selectattr('changed') | list | length > 0
+
+- name: Check the result
+  ansible.builtin.import_playbook: check.yml

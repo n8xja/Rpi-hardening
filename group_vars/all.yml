@@ -1,0 +1,46 @@
+# Settings you may want to change. Everything else follows docs/EXCEPTIONS.md.
+
+# The only account allowed to log in over SSH.
+harden_user: "{{ ansible_user }}"
+
+# Limit SSH to these networks, for example ["192.168.1.0/24"]. Empty means any address.
+harden_ssh_allowed_from: []
+
+# Minutes before an unconfirmed SSH, firewall or sudo change undoes itself.
+harden_rollback_minutes: 5
+
+# Local time for a reboot, used only when an update needs one.
+harden_reboot_time: "04:00"
+
+# RAM set aside for logs by log2ram, and the most the journal may use of it.
+harden_log2ram_size: 128M
+harden_journal_max: 48M
+
+# Turn on AppArmor. This edits the boot command line.
+harden_apparmor: true
+
+# Purged if present. Remove a name from this list to keep that package.
+harden_remove_packages:
+  - avahi-daemon
+  - bluez
+  - build-essential
+  - cifs-utils
+  - gdb
+  - mkvtoolnix
+  - modemmanager
+  - nfs-common
+  - ntfs-3g
+  - rpcbind
+  - rpi-connect-lite
+  - rpi-usb-gadget
+  - rpicam-apps-lite
+
+# The run stops if removing the packages above would also remove any of these.
+harden_protected_packages: >-
+  ^(openssh-server|network-manager|wpasupplicant|sudo|python3|systemd|systemd-timesyncd|netplan.*
+  |raspi-firmware|raspberrypi-sys-mods|raspi-config|rpi-eeprom|firmware-.*|linux-image-.*|initramfs-tools)$
+
+# Kernel modules that cannot be loaded. Take "overlay" out before installing Docker.
+harden_blocked_modules:
+  [cramfs, freevxfs, hfs, hfsplus, jffs2, overlay, squashfs, udf, firewire_core,
+   atm, can, dccp, rds, sctp, tipc, bluetooth]

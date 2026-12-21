@@ -1,0 +1,169 @@
+---
+- name: See whether sudo works without a password
+  ansible.builtin.shell: grep -rlE '^[^#]*NOPASSWD' /etc/sudoers /etc/sudoers.d
+  register: nopasswd_files
+  changed_when: false
+  failed_when: nopasswd_files.rc > 1
+  check_mode: false
+
+- name: See whether the sudo settings need to change
+  ansible.builtin.copy:
+    src: files/sudoers
+    dest: /etc/sudoers.d/zz-hardening
+    owner: root
+    group: root
+    mode: "0440"
+  check_mode: true
+  register: sudo_would_change
+
+- name: See whether the failed-login lockout is active
+  ansible.builtin.command: grep -q 'pam_faillock.so authsucc' /etc/pam.d/common-auth
+  register: faillock_active
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Apply the sudo and login rules
+  when: nopasswd_files.stdout != '' or sudo_would_change is changed or faillock_active.rc != 0
+  block:
+    - name: Keep a copy of the current sudo and login rules
+      ansible.builtin.shell: >-
+        umask 077 && tar -cpf /var/lib/pi-hardening/sudo-pam.tar -C /
+        etc/sudoers etc/sudoers.d etc/pam.d etc/security/faillock.conf
+      changed_when: false
+
+    - name: Start the sudo undo timer
+      ansible.builtin.include_tasks: tasks/guard-start.yml
+      vars:
+        guard_name: sudo
+
+    - name: Make sure the user can use sudo with a password
+      ansible.builtin.user:
+        name: "{{ harden_user }}"
+        groups: sudo
+        append: true
+
+    - name: Set the failed-login limits
+      ansible.builtin.copy:
+        content: |
+          # Managed by the hardening playbook. CIS 5.3.3.1.
+          deny = 5
+          unlock_time = 900
+          even_deny_root
+          root_unlock_time = 60
+        dest: /etc/security/faillock.conf
+        owner: root
+        group: root
+        mode: "0644"
+
+    # CIS clears the counter in the account step. SSH key logins also run that step, so
+    # reconnecting would clear it. Here only a correct password clears it.
+    - name: Add the failed-login lockout
+      ansible.builtin.copy:
+        src: "files/{{ item }}"
+        dest: "/usr/share/pam-configs/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: [hardening-faillock, hardening-faillock-notify, hardening-faillock-success]
+
+    - name: Turn on the failed-login lockout
+      ansible.builtin.command: >-
+        pam-auth-update --enable hardening-faillock hardening-faillock-notify hardening-faillock-success
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      changed_when: true
+
+    - name: Write the sudo settings
+      ansible.builtin.copy:
+        src: files/sudoers
+        dest: /etc/sudoers.d/zz-hardening
+        owner: root
+        group: root
+        mode: "0440"
+        validate: visudo -cf %s
+
+    - name: Require a password for sudo
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^([^#\n]*)NOPASSWD:\s*'
+        replace: '\1'
+        validate: visudo -cf %s
+      loop: "{{ nopasswd_files.stdout_lines }}"
+
+    - name: Forget remembered sudo approval
+      ansible.builtin.command: sudo -K
+      become: false
+      changed_when: false
+
+    - name: Confirm the sudo change
+      ansible.builtin.include_tasks: tasks/guard-confirm.yml
+      vars:
+        guard_name: sudo
+
+- name: Create an empty group so that nobody can use su
+  ansible.builtin.group:
+    name: nosu
+    system: true
+
+- name: Restrict su to that empty group
+  ansible.builtin.lineinfile:
+    path: /etc/pam.d/su
+    regexp: '^auth\s+required\s+pam_wheel\.so'
+    line: auth required pam_wheel.so use_uid group=nosu
+    insertafter: '^auth\s+sufficient\s+pam_rootok\.so'
+
+- name: Set the default file permissions for new users
+  ansible.builtin.lineinfile:
+    path: /etc/login.defs
+    regexp: '^\s*UMASK\s'
+    line: "UMASK 027"
+
+- name: Set shell timeout and file permission defaults
+  ansible.builtin.copy:
+    content: |
+      # Managed by the hardening playbook. CIS 5.4.3.
+      umask 027
+      [ -n "${TMOUT:-}" ] || { TMOUT=900; readonly TMOUT; export TMOUT; }
+    dest: /etc/profile.d/60-hardening.sh
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Make the home directory private
+  ansible.builtin.file:
+    path: "{{ ansible_facts['getent_passwd'][harden_user][4] }}"
+    mode: "0750"
+
+- name: Find scheduled job files
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+  loop:
+    - {path: /etc/crontab, mode: "0600"}
+    - {path: /etc/cron.hourly, mode: "0700"}
+    - {path: /etc/cron.daily, mode: "0700"}
+    - {path: /etc/cron.weekly, mode: "0700"}
+    - {path: /etc/cron.monthly, mode: "0700"}
+    - {path: /etc/cron.yearly, mode: "0700"}
+    - {path: /etc/cron.d, mode: "0700"}
+  register: cron_files
+
+- name: Make scheduled job files private
+  ansible.builtin.file:
+    path: "{{ item.item.path }}"
+    owner: root
+    group: root
+    mode: "{{ item.item.mode }}"
+  loop: "{{ cron_files.results }}"
+  loop_control:
+    label: "{{ item.item.path }}"
+  when: item.stat.exists
+
+- name: Allow only root to schedule jobs
+  ansible.builtin.copy:
+    content: "root\n"
+    dest: "{{ item }}"
+    owner: root
+    group: root
+    mode: "0640"
+  loop: [/etc/cron.allow, /etc/at.allow]

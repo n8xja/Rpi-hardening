@@ -1,0 +1,64 @@
+---
+- name: See whether the SSH settings need to change
+  ansible.builtin.template:
+    src: templates/sshd.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-hardening.conf
+    owner: root
+    group: root
+    mode: "0600"
+  check_mode: true
+  register: ssh_would_change
+
+- name: Apply the SSH settings
+  when: ssh_would_change is changed
+  block:
+    - name: Keep a copy of the current SSH settings
+      ansible.builtin.shell: |
+        rm -f /var/lib/pi-hardening/00-hardening.conf
+        if [ -f /etc/ssh/sshd_config.d/00-hardening.conf ]; then
+          cp -p /etc/ssh/sshd_config.d/00-hardening.conf /var/lib/pi-hardening/
+        fi
+      changed_when: false
+
+    - name: Start the SSH undo timer
+      ansible.builtin.include_tasks: tasks/guard-start.yml
+      vars:
+        guard_name: ssh
+
+    - name: Write the login banner
+      ansible.builtin.copy:
+        content: "Authorized use only. Activity may be monitored and reported.\n"
+        dest: "{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: [/etc/issue, /etc/issue.net]
+
+    - name: Write the SSH settings
+      ansible.builtin.template:
+        src: templates/sshd.conf.j2
+        dest: /etc/ssh/sshd_config.d/00-hardening.conf
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Test the complete SSH configuration
+      ansible.builtin.command: sshd -t
+      changed_when: false
+
+    - name: Load the SSH settings
+      ansible.builtin.systemd_service:
+        name: ssh
+        state: reloaded
+
+    - name: Confirm the SSH change
+      ansible.builtin.include_tasks: tasks/guard-confirm.yml
+      vars:
+        guard_name: ssh
+
+- name: Set permissions on the main SSH file
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config
+    owner: root
+    group: root
+    mode: "0600"

@@ -1,0 +1,15 @@
+---
+# Opens a brand-new connection. The undo timer is cancelled only if that works.
+- name: "Drop the current connection: {{ guard_name }}"
+  ansible.builtin.meta: reset_connection
+
+- name: "Prove a new login still works: {{ guard_name }}"
+  ansible.builtin.command: id -u
+  register: guard_login
+  changed_when: false
+  failed_when: guard_login.stdout | default('') != '0'
+  when: not ansible_check_mode
+
+- name: "Cancel the undo timer: {{ guard_name }}"
+  ansible.builtin.command: "systemctl stop pi-hardening-{{ guard_name }}.timer"
+  changed_when: false

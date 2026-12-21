@@ -1,0 +1,6 @@
+Name: Clear failed logins after a correct password (hardening playbook)
+Default: yes
+Priority: 0
+Auth-Type: Additional
+Auth:
+	required	pam_faillock.so authsucc

@@ -1,0 +1,34 @@
+---
+- name: Check the hardening without changing anything
+  hosts: pis
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Run the checks
+      ansible.builtin.script:
+        cmd: "files/check.sh {{ harden_user | quote }} {{ harden_apparmor | bool | ternary('yes', 'no') }}"
+      register: check_result
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    - name: Save the report on this computer
+      ansible.builtin.copy:
+        content: "{{ check_result.stdout | replace('\r', '') }}"
+        dest: "{{ playbook_dir }}/reports/{{ inventory_hostname }}.txt"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      when: not ansible_check_mode
+
+    - name: Show the report
+      ansible.builtin.debug:
+        msg: "{{ check_result.stdout_lines }}"
+      when: not ansible_check_mode
+
+    - name: Stop if any check failed
+      ansible.builtin.assert:
+        that: check_result.rc == 0
+        fail_msg: "Some checks failed. See reports/{{ inventory_hostname }}.txt"
+        success_msg: All checks passed or are accepted exceptions.
+      when: not ansible_check_mode

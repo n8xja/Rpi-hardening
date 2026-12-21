@@ -1,0 +1,6 @@
+Name: Refuse logins after repeated failures (hardening playbook)
+Default: yes
+Priority: 1024
+Auth-Type: Primary
+Auth:
+	requisite	pam_faillock.so preauth

@@ -1,0 +1,25 @@
+# Managed by the hardening playbook. OpenSSH uses the first value it finds,
+# so this file must sort before the others in this folder. CIS 5.1.
+AllowUsers {{ harden_user }}
+PermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+HostbasedAuthentication no
+IgnoreRhosts yes
+GSSAPIAuthentication no
+PermitUserEnvironment no
+DisableForwarding yes
+UsePAM yes
+Banner /etc/issue.net
+LogLevel VERBOSE
+LoginGraceTime 60
+MaxAuthTries 4
+MaxSessions 10
+MaxStartups 10:30:60
+ClientAliveInterval 15
+ClientAliveCountMax 3
+KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org
+Ciphers aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com

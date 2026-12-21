@@ -1,0 +1,20 @@
+---
+- name: Install AppArmor
+  ansible.builtin.apt:
+    name: apparmor
+    install_recommends: false
+
+- name: Keep a copy of the boot command line on the boot partition
+  ansible.builtin.copy:
+    src: /boot/firmware/cmdline.txt
+    dest: /boot/firmware/cmdline.txt.before-hardening
+    remote_src: true
+    force: false
+    mode: preserve
+
+- name: Turn on AppArmor and Yama at the next start
+  ansible.builtin.replace:
+    path: /boot/firmware/cmdline.txt
+    regexp: '^(?!.*\blsm=)(\S.*?)[ \t]*$'
+    replace: '\1 lsm=yama,apparmor'
+  register: lsm_cmdline

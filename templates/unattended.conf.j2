@@ -1,0 +1,13 @@
+// Managed by the hardening playbook. CIS 1.2.2.1.
+// Adds the Raspberry Pi repository, which supplies the kernel and firmware,
+// to the Debian sources that unattended-upgrades already covers.
+Unattended-Upgrade::Origins-Pattern {
+        "site=archive.raspberrypi.com";
+};
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "{{ harden_reboot_time }}";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "1";

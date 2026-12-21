@@ -1,0 +1,90 @@
+---
+- name: Preview what removing the unused packages would take with it
+  ansible.builtin.shell: |
+    set -o pipefail
+    present=$(dpkg-query -W -f='${Package} ${db:Status-Status}\n' {{ harden_remove_packages | map('quote') | join(' ') }} 2>/dev/null \
+      | awk '$2 == "installed" {print $1}')
+    [ -n "$present" ] || exit 0
+    apt-get -s purge --autoremove $present | awk '/^(Purg|Remv) / {print $2}' | sort -u
+  args:
+    executable: /bin/bash
+  register: removal_preview
+  changed_when: false
+  check_mode: false
+
+- name: Stop if something essential would be removed
+  ansible.builtin.assert:
+    that: >-
+      removal_preview.stdout_lines
+      | select('match', harden_protected_packages | replace(' ', '')) | list | length == 0
+    fail_msg: "Essential packages would be removed: {{ removal_preview.stdout_lines | join(', ') }}"
+
+- name: Remove the unused packages
+  ansible.builtin.apt:
+    name: "{{ harden_remove_packages }}"
+    state: absent
+    purge: true
+    autoremove: true
+
+- name: Turn off the Bluetooth radio at boot
+  ansible.builtin.blockinfile:
+    path: /boot/firmware/config.txt
+    marker: "# {mark} pi-hardening"
+    block: |
+      [all]
+      dtoverlay=disable-bt
+  register: bt_overlay
+
+- name: Check that Wi-Fi settings are stored outside the first-boot files
+  ansible.builtin.shell: >-
+    find /etc/netplan /etc/NetworkManager/system-connections -name '*.yaml' -o -name '*.nmconnection' 2>/dev/null || true
+  register: wifi_saved
+  changed_when: false
+  check_mode: false
+
+- name: Look for first-boot files on the boot partition
+  ansible.builtin.stat:
+    path: "/boot/firmware/{{ item }}"
+  loop: [user-data, network-config]
+  register: first_boot_files
+
+- name: Look for the first-boot program
+  ansible.builtin.stat:
+    path: /etc/cloud
+  register: cloud_folder
+
+- name: Turn off first-boot setup
+  ansible.builtin.copy:
+    content: ""
+    dest: /etc/cloud/cloud-init.disabled
+    owner: root
+    group: root
+    mode: "0644"
+  register: cloud_off
+  when: wifi_saved.stdout != '' and cloud_folder.stat.exists
+
+- name: Move first-boot files, which can hold the Wi-Fi password, to a private folder
+  ansible.builtin.shell: |
+    install -m 0600 "/boot/firmware/{{ item.item }}" "/var/lib/pi-hardening/{{ item.item }}" \
+      && rm "/boot/firmware/{{ item.item }}"
+  loop: "{{ first_boot_files.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stat.exists and wifi_saved.stdout != ''
+  changed_when: true
+
+- name: Find saved network settings
+  ansible.builtin.find:
+    paths: [/etc/netplan, /etc/NetworkManager/system-connections]
+    patterns: ["*.yaml", "*.nmconnection"]
+  register: network_files
+
+- name: Make saved network settings readable by root only
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ network_files.files }}"
+  loop_control:
+    label: "{{ item.path }}"

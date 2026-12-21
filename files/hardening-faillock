@@ -1,0 +1,6 @@
+Name: Count failed logins (hardening playbook)
+Default: yes
+Priority: 0
+Auth-Type: Primary
+Auth:
+	[default=die]	pam_faillock.so authfail
