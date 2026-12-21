@@ -52,3 +52,7 @@ Run only the check, changing nothing: `ansible-playbook check.yml`
 A risky change to SSH, the firewall or `sudo` undoes itself after five minutes unless the
 playbook manages to log in again. Wait, then see
 [Troubleshooting](docs/GETTING-STARTED.md#troubleshooting).
+
+## Licence
+
+[MIT](LICENSE)
