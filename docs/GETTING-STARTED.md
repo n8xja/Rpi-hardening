@@ -179,7 +179,7 @@ Enter the Pi password again. Then leave the window open and keep the computer aw
 - `failed=0` on the last lines means it worked.
 
 At the end it shows a list of checks. **PASS** is good. **EXCEPTION** is something left out on
-purpose. **FAIL** needs attention. The list is also saved in the `reports` folder.
+purpose. **INFO** is something to know, not a problem. **FAIL** needs attention. The list is also saved in the `reports` folder.
 
 You can run the playbook again at any time. It changes only what is not already right.
 
@@ -190,7 +190,9 @@ You can run the playbook again at any time. It changes only what is not already 
 - Log in as before, with `ssh USERNAME@IP_ADDRESS`.
 - The Pi installs updates every night and restarts around 04:00 when it needs to.
 - Shut the Pi down with `sudo poweroff` before you unplug it. Pulling the plug can lose up to a day of logs.
-- To check the Pi again later, run `ansible-playbook check.yml`.
+- To check the Pi again later, run `ansible-playbook check.yml`. Do this about once a month.
+  The part called **Update health** shows when updates last succeeded and whether a restart is waiting.
+  Right after the first run it says "not yet", because the first automatic update happens overnight.
 
 ## Opening the firewall for something new
 
@@ -231,6 +233,18 @@ Do Step 6 again and set a password.
 2. On it, delete `cmdline.txt` and rename `cmdline.txt.before-hardening` to `cmdline.txt`.
 3. Put the card back and start the Pi. In `group_vars/all.yml`, change `harden_apparmor` to `false`
    before you run the playbook again.
+
+**The check says updates are old, or a restart has been waiting for days.**
+Updates run between 02:00 and 03:30, so the Pi must be on, or it catches up soon after it starts.
+If the Pi was off, leave it on overnight and check again. Otherwise log in to the Pi and look at the reason:
+
+```
+sudo tail -n 30 /var/log/unattended-upgrades/unattended-upgrades.log
+```
+
+- "Last download of the update list" is old: the Pi cannot reach the internet. Check your Wi-Fi and router.
+- "Last successful automatic update" is old: the log usually names the package that failed.
+- A restart is waiting: run `sudo reboot`.
 
 **You lost your SSH key.**
 Connect a screen and keyboard to the Pi and log in with your user name and password.

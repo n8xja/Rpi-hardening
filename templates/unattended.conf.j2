@@ -11,3 +11,6 @@ Unattended-Upgrade::Remove-Unused-Dependencies "true";
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 APT::Periodic::AutocleanInterval "1";
+// Records when the package lists were last downloaded, for check.yml. Needed because
+// apt reports success even when it could not reach any server.
+APT::Update::Post-Invoke-Success { "touch /var/lib/apt/periodic/hardening-lists-stamp || true"; };

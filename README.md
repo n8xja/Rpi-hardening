@@ -47,6 +47,8 @@ ansible-playbook harden.yml
 
 Run only the check, changing nothing: `ansible-playbook check.yml`
 
+The check also reports the last successful automatic update and whether a restart is waiting.
+
 ## If something goes wrong
 
 A risky change to SSH, the firewall or `sudo` undoes itself after five minutes unless the

@@ -5,6 +5,9 @@ user=${1:?usage: check.sh USER [yes|no]}
 apparmor=${2:-yes}
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 pass=0 fail=0 excepted=0
+# Updates run every night, so these limits allow for a night or two when the Pi was off.
+update_max_days=3 restart_max_days=2
+update_conf=/etc/apt/apt.conf.d/52-hardening-updates
 
 result() { printf '%-9s %-14s %s\n' "$1" "$2" "$3"; }
 check() { # id, description, command...
@@ -38,6 +41,38 @@ mode_max() { # path, highest mode allowed
 journal_is() { systemd-analyze cat-config systemd/journald.conf | grep -E "^$1=" | tail -n1 | grep -qx "$1=$2"; }
 apt_has() { apt-config dump | grep -qF -- "$1"; }
 no_output() { local found; found=$("$@" 2>/dev/null); [ -z "$found" ]; }
+age_days() { echo $(( ($(date +%s) - $(stat -c %Y "$1")) / 86400 )); }
+recent() { # id, description, file whose date is the last success
+  local days when
+  if [ -e "$3" ]; then
+    days=$(age_days "$3")
+    when=$(date -r "$3" '+%Y-%m-%d %H:%M')
+    if [ "$days" -lt "$update_max_days" ]; then
+      result PASS "$1" "$2: $when"; pass=$((pass + 1))
+    else
+      result FAIL "$1" "$2: $when, $days days ago"; fail=$((fail + 1))
+    fi
+  elif [ -e "$update_conf" ] && [ "$(age_days "$update_conf")" -lt "$update_max_days" ]; then
+    result INFO "$1" "$2: not yet, automatic updates were set up recently"
+  else
+    result FAIL "$1" "$2: never"; fail=$((fail + 1))
+  fi
+}
+restart_state() {
+  local flag=/run/reboot-required days packages
+  if [ ! -e "$flag" ]; then
+    result PASS 1.2.2.1 "No restart is waiting"; pass=$((pass + 1))
+    return
+  fi
+  days=$(age_days "$flag")
+  packages=$(sort -u "$flag.pkgs" 2>/dev/null | paste -sd ' ')
+  if [ "$days" -lt "$restart_max_days" ]; then
+    result INFO 1.2.2.1 "A restart is waiting and should happen tonight (${packages:-no package named})"
+  else
+    result FAIL 1.2.2.1 "A restart has been waiting for $days days (${packages:-no package named})"
+    fail=$((fail + 1))
+  fi
+}
 only_ssh_listens() {
   # Ignores loopback, the DHCP client and mDNS-free link-local DHCPv6.
   ss -H -lntu | awk '{print $1, $5}' \
@@ -148,6 +183,11 @@ for field in passwd:3 group:3 passwd:1 group:1; do
 done
 check PI "No first-boot secrets on the boot partition" bash -c '[ ! -e /boot/firmware/user-data ] && [ ! -e /boot/firmware/network-config ]'
 check PI "First-boot setup is off" bash -c '[ -e /etc/cloud/cloud-init.disabled ] || [ ! -d /etc/cloud ]'
+
+echo; echo "8. Update health"
+recent 1.2.2.1 "Last download of the update list" /var/lib/apt/periodic/hardening-lists-stamp
+recent 1.2.2.1 "Last successful automatic update" /var/lib/apt/periodic/upgrade-stamp
+restart_state
 
 echo; echo "Accepted exceptions (reasons are in docs/EXCEPTIONS.md)"
 accept 1.1.1.10 "USB storage stays available"
